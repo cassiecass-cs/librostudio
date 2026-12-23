@@ -210,20 +210,59 @@
 
     /* Vista de impresión para PDF */
     #printArea { display: none; }
+    @page {
+      size: auto;
+      margin: 18mm;
+    }
     @media print {
+      html, body {
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+        background: #fff !important;
+      }
       body > *:not(#printArea) { display: none !important; }
       #printArea {
         display: block !important;
+        position: static !important;
+        width: 100% !important;
+        overflow: visible !important;
         background: #fff;
         color: #111;
         font-family: Georgia, serif;
-        padding: 24px;
+        padding: 0;
       }
-      .page-break { page-break-before: always; }
-      .cover { text-align: center; padding: 80px 20px; }
-      .cover img { max-width: 260px; max-height: 360px; object-fit: cover; margin-bottom: 24px; }
-      h1, h2 { page-break-after: avoid; }
-      p { line-height: 1.65; text-align: justify; }
+      .page-break {
+        break-before: page;
+        page-break-before: always;
+      }
+      .cover {
+        text-align: center;
+        padding: 48px 16px;
+        break-after: page;
+        page-break-after: always;
+      }
+      .cover img {
+        max-width: 260px;
+        max-height: 360px;
+        object-fit: cover;
+        margin-bottom: 24px;
+      }
+      section.page-break {
+        break-inside: auto;
+        page-break-inside: auto;
+      }
+      h1, h2 {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      p {
+        line-height: 1.65;
+        text-align: justify;
+        orphans: 3;
+        widows: 3;
+      }
     }
   </style>
 </head>
@@ -640,19 +679,24 @@
     });
 
     // Exportar PDF
-    document.getElementById("exportPdfBtn").addEventListener("click", () => {
+    document.getElementById("exportPdfBtn").addEventListener("click", async () => {
       const book = getBook();
-      const toc = book.chapters.map((c, i) => `<li>${i + 1}. ${escapeXml(c.title || "Capítulo")}</li>`).join("");
-      const body = book.chapters.map((c, i) => `
-        <section class="page-break">
-          <h2>Capítulo ${i + 1}: ${escapeXml(c.title || "")}</h2>
-          ${textToParagraphsHtml(c.content)}
-        </section>
-      `).join("");
+      const toc = book.chapters
+        .map((c, i) => `<li>${i + 1}. ${escapeXml(c.title || "Capítulo")}</li>`)
+        .join("");
+      const body = book.chapters
+        .map((c, i) => `
+          <section class="page-break">
+            <h2>Capítulo ${i + 1}: ${escapeXml(c.title || "")}</h2>
+            ${textToParagraphsHtml(c.content)}
+          </section>
+        `)
+        .join("");
 
-      document.getElementById("printArea").innerHTML = `
+      const printArea = document.getElementById("printArea");
+      printArea.innerHTML = `
         <div class="cover">
-          ${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="Portada" />` : ""}
+          ${book.coverDataUrl ? `<img id="printCoverImg" src="${book.coverDataUrl}" alt="Portada" />` : ""}
           <h1>${escapeXml(book.title || "Libro")}</h1>
           <p style="text-align:center;"><em>${escapeXml(book.author || "")}</em></p>
           <p>${escapeXml(book.synopsis || "")}</p>
@@ -663,6 +707,16 @@
         </div>
         ${body}
       `;
+
+      const img = printArea.querySelector("#printCoverImg");
+      if (img && !img.complete) {
+        await new Promise((resolve) => {
+          img.onload = resolve;
+          img.onerror = resolve;
+        });
+      }
+
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       window.print();
     });
 
