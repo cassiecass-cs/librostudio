@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LibroStudio — Escritor & Exportador PDF / EPUB</title>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --border: #374151;
+      --danger: #ef4444;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button, select, input, textarea {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+    }
+    button { cursor: pointer; transition: background .15s; }
+    button:hover { background: #374151; }
+    button.primary { background: var(--accent); border-color: var(--accent); }
+    button.primary:hover { background: var(--accent-hover); }
+    button.active-toggle { border-color: var(--accent); background: rgba(99,102,241,.22); }
+    button.danger { background: #7f1d1d; border-color: var(--danger); }
+    button.small { padding: 4px 8px; font-size: .82rem; }
+
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+    aside {
+      width: 240px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    body.hide-sidebars aside { display: none; }
+
+    .aside-head {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: .92rem;
+    }
+    .list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .item {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: rgba(255,255,255,.02);
+      cursor: pointer;
+    }
+    .item.active { border-color: var(--accent); background: rgba(99,102,241,.16); }
+    .item-title { font-weight: 600; font-size: .92rem; }
+    .item-meta { color: var(--muted); font-size: .78rem; margin-top: 2px; }
+    .item-actions { display: flex; gap: 4px; margin-top: 6px; }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 12px 18px 16px;
+      gap: 10px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Panel de configuración plegable */
+    .settings-drawer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .settings-drawer.open { display: flex; }
+    .settings-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: .92rem;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: .76rem; color: var(--muted); }
+    .cover-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .cover-preview {
+      width: 44px;
+      height: 62px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    .cover-preview.visible { display: block; }
+
+    /* Área de escritura grande */
+    .editor-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+      background: var(--panel);
+      padding: 16px 20px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .editor-top {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    #chapterTitle {
+      flex: 1;
+      min-width: 220px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      background: transparent;
+      border-color: transparent;
+      border-bottom-color: var(--border);
+      border-radius: 0;
+      padding-left: 2px;
+    }
+    #chapterTitle:focus { outline: none; border-bottom-color: var(--accent); }
+
+    #chapterContent {
+      flex: 1;
+      width: 100%;
+      max-width: 82ch;
+      margin: 0 auto;
+      resize: none;
+      line-height: 1.8;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.12rem;
+      background: transparent;
+      border: none;
+      padding: 8px 4px 24px;
+      overflow-y: auto;
+    }
+    #chapterContent:focus { outline: none; }
+
+    .status { font-size: .82rem; color: var(--ok); }
+
+    /* Botón flotante para salir de enfoque */
+    .exit-focus-btn {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 30;
+      display: none;
+      box-shadow: 0 6px 20px rgba(0,0,0,.45);
+    }
+    body.focus-mode header,
+    body.focus-mode aside { display: none !important; }
+    body.focus-mode .exit-focus-btn { display: inline-flex; }
+
+    /* Vista de impresión para PDF */
+    #printArea { display: none; }
+    @media print {
+      body > *:not(#printArea) { display: none !important; }
+      #printArea {
+        display: block !important;
+        background: #fff;
+        color: #111;
+        font-family: Georgia, serif;
+        padding: 24px;
+      }
+      .page-break { page-break-before: always; }
+      .cover { text-align: center; padding: 80px 20px; }
+      .cover img { max-width: 260px; max-height: 360px; object-fit: cover; margin-bottom: 24px; }
+      h1, h2 { page-break-after: avoid; }
+      p { line-height: 1.65; text-align: justify; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">LibroStudio <span class="status" id="saveStatus">Guardado</span></div>
+    <div class="toolbar">
+      <button id="toggleSettingsBtn" class="active-toggle">Configuración</button>
+      <button id="toggleSidebarsBtn">Paneles</button>
+      <button id="focusModeBtn">Enfoque</button>
+      <button class="primary" id="newBookBtn">+ Nuevo libro</button>
+      <button id="exportEpubBtn">EPUB</button>
+      <button id="exportPdfBtn">PDF</button>
+      <button id="exportJsonBtn">JSON</button>
+      <label class="small" style="cursor:pointer;background:var(--panel-2);padding:7px 11px;border-radius:8px;border:1px solid var(--border);">
+        Importar <input type="file" id="importJsonInput" accept="application/json" hidden />
+      </label>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <div class="aside-head">
+        <span>Libros</span>
+        <span id="bookCount" class="item-meta">0</span>
+      </div>
+      <div class="list" id="booksList"></div>
+    </aside>
+
+    <aside>
+      <div class="aside-head">
+        <span>Capítulos</span>
+        <button class="small primary" id="addChapterBtn">+ Cap.</button>
+      </div>
+      <div class="list" id="chaptersList"></div>
+    </aside>
+
+    <main>
+      <section class="settings-drawer" id="settingsDrawer" aria-label="Configuración del libro">
+        <div class="settings-head">
+          <span>Configuración y metadatos del libro</span>
+          <button class="small" id="closeSettingsBtn">Ocultar</button>
+        </div>
+        <div class="meta-grid">
+          <div class="field">
+            <label>Título del libro</label>
+            <input id="bookTitle" placeholder="Ej. Crónicas del horizonte" />
+          </div>
+          <div class="field">
+            <label>Autor</label>
+            <input id="bookAuthor" placeholder="Tu nombre" />
+          </div>
+          <div class="field">
+            <label>Idioma (ISO)</label>
+            <input id="bookLang" value="es" maxlength="5" />
+          </div>
+          <div class="field">
+            <label>Tamaño de letra (px)</label>
+            <select id="fontSizeSelect">
+              <option value="16">16 px</option>
+              <option value="18" selected>18 px</option>
+              <option value="20">20 px</option>
+              <option value="22">22 px</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>Sinopsis</label>
+            <input id="bookSynopsis" placeholder="Breve descripción del libro..." />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>Portada (opcional)</label>
+            <div class="cover-row">
+              <img id="coverPreview" class="cover-preview" alt="Vista previa de portada" />
+              <input type="file" id="coverInput" accept="image/*" />
+              <button class="small danger" id="clearCoverBtn" type="button">Quitar portada</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="editor-box">
+        <div class="editor-top">
+          <input id="chapterTitle" placeholder="Título del capítulo" />
+          <span id="wordStats" class="item-meta">0 palabras · Libro: 0</span>
+        </div>
+        <textarea id="chapterContent" placeholder="Escribe aquí el capítulo. Usa líneas en blanco para separar párrafos..."></textarea>
+      </div>
+    </main>
+  </div>
+
+  <button class="primary exit-focus-btn" id="exitFocusBtn">Salir de enfoque</button>
+  <div id="printArea"></div>
+
+  <script>
+    const STORAGE_KEY = "librostudio_v2";
+    let state = loadState();
+
+    function uid() {
+      return "id_" + Math.random().toString(36).slice(2, 10);
+    }
+
+    function defaultState() {
+      const bookId = uid();
+      const chId = uid();
+      return {
+        settingsOpen: false,
+        sidebarsVisible: true,
+        fontSize: 18,
+        activeBookId: bookId,
+        activeChapterId: chId,
+        books: [{
+          id: bookId,
+          title: "Mi primer libro",
+          author: "Autor",
+          lang: "es",
+          synopsis: "Una historia en progreso.",
+          coverDataUrl: "",
+          chapters: [{
+            id: chId,
+            title: "Capítulo 1: El inicio",
+            content: "Escribe aquí tu primer capítulo."
+          }]
+        }]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!parsed.books?.length) return defaultState();
+        return { ...defaultState(), ...parsed };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    function saveState(msg = "Guardado") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const el = document.getElementById("saveStatus");
+      el.textContent = msg;
+      setTimeout(() => { el.textContent = "Guardado"; }, 1200);
+    }
+
+    function getBook() {
+      return state.books.find(b => b.id === state.activeBookId) || state.books[0];
+    }
+
+    function getChapter(book) {
+      return book.chapters.find(c => c.id === state.activeChapterId) || book.chapters[0];
+    }
+
+    function countWords(text) {
+      const t = (text || "").trim();
+      return t ? t.split(/\s+/).length : 0;
+    }
+
+    function escapeXml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    }
+
+    function textToParagraphsHtml(text) {
+      return (text || "")
+        .split(/\n\s*\n/)
+        .map(p => p.trim())
+        .filter(Boolean)
+        .map(p => `<p>${escapeXml(p).replace(/\n/g, "<br/>")}</p>`)
+        .join("\n");
+    }
+
+    function applyLayoutState() {
+      const drawer = document.getElementById("settingsDrawer");
+      const toggleBtn = document.getElementById("toggleSettingsBtn");
+      const sidebarsBtn = document.getElementById("toggleSidebarsBtn");
+
+      drawer.classList.toggle("open", !!state.settingsOpen);
+      toggleBtn.classList.toggle("active-toggle", !!state.settingsOpen);
+
+      document.body.classList.toggle("hide-sidebars", !state.sidebarsVisible);
+      sidebarsBtn.classList.toggle("active-toggle", !!state.sidebarsVisible);
+
+      const fontSize = Number(state.fontSize) || 18;
+      document.getElementById("chapterContent").style.fontSize = fontSize + "px";
+      document.getElementById("fontSizeSelect").value = String(fontSize);
+    }
+
+    function render() {
+      const book = getBook();
+      state.activeBookId = book.id;
+      if (!book.chapters.length) {
+        book.chapters.push({ id: uid(), title: "Capítulo 1", content: "" });
+      }
+      const chapter = getChapter(book);
+      state.activeChapterId = chapter.id;
+
+      applyLayoutState();
+      document.getElementById("bookCount").textContent = state.books.length;
+
+      const booksList = document.getElementById("booksList");
+      booksList.innerHTML = "";
+      state.books.forEach(b => {
+        const div = document.createElement("div");
+        div.className = "item" + (b.id === book.id ? " active" : "");
+        const totalWords = b.chapters.reduce((acc, c) => acc + countWords(c.content), 0);
+        div.innerHTML = `
+          <div class="item-title">${escapeXml(b.title || "Sin título")}</div>
+          <div class="item-meta">${b.chapters.length} cap. · ${totalWords} pal.</div>
+          <div class="item-actions">
+            <button class="small danger" data-del-book="${b.id}">Eliminar</button>
+          </div>
+        `;
+        div.addEventListener("click", (e) => {
+          if (e.target.dataset.delBook) return;
+          state.activeBookId = b.id;
+          state.activeChapterId = b.chapters[0]?.id || "";
+          saveState();
+          render();
+        });
+        div.querySelector("[data-del-book]")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (state.books.length === 1) return alert("Debe quedar al menos un libro.");
+          if (!confirm("¿Eliminar este libro?")) return;
+          state.books = state.books.filter(x => x.id !== b.id);
+          state.activeBookId = state.books[0].id;
+          state.activeChapterId = state.books[0].chapters[0]?.id || "";
+          saveState();
+          render();
+        });
+        booksList.appendChild(div);
+      });
+
+      const chaptersList = document.getElementById("chaptersList");
+      chaptersList.innerHTML = "";
+      book.chapters.forEach((c, idx) => {
+        const div = document.createElement("div");
+        div.className = "item" + (c.id === chapter.id ? " active" : "");
+        div.innerHTML = `
+          <div class="item-title">${idx + 1}. ${escapeXml(c.title || "Sin título")}</div>
+          <div class="item-meta">${countWords(c.content)} palabras</div>
+          <div class="item-actions">
+            <button class="small" data-up="${c.id}">↑</button>
+            <button class="small" data-down="${c.id}">↓</button>
+            <button class="small danger" data-del-ch="${c.id}">×</button>
+          </div>
+        `;
+        div.addEventListener("click", (e) => {
+          if (e.target.dataset.up || e.target.dataset.down || e.target.dataset.delCh) return;
+          state.activeChapterId = c.id;
+          saveState();
+          render();
+        });
+        div.querySelector("[data-up]")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (idx === 0) return;
+          [book.chapters[idx - 1], book.chapters[idx]] = [book.chapters[idx], book.chapters[idx - 1]];
+          saveState();
+          render();
+        });
+        div.querySelector("[data-down]")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (idx === book.chapters.length - 1) return;
+          [book.chapters[idx + 1], book.chapters[idx]] = [book.chapters[idx], book.chapters[idx + 1]];
+          saveState();
+          render();
+        });
+        div.querySelector("[data-del-ch]")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (book.chapters.length === 1) return alert("Debe quedar al menos un capítulo.");
+          book.chapters = book.chapters.filter(x => x.id !== c.id);
+          state.activeChapterId = book.chapters[0].id;
+          saveState();
+          render();
+        });
+        chaptersList.appendChild(div);
+      });
+
+      document.getElementById("bookTitle").value = book.title || "";
+      document.getElementById("bookAuthor").value = book.author || "";
+      document.getElementById("bookLang").value = book.lang || "es";
+      document.getElementById("bookSynopsis").value = book.synopsis || "";
+      document.getElementById("chapterTitle").value = chapter.title || "";
+      document.getElementById("chapterContent").value = chapter.content || "";
+
+      const preview = document.getElementById("coverPreview");
+      if (book.coverDataUrl) {
+        preview.src = book.coverDataUrl;
+        preview.classList.add("visible");
+      } else {
+        preview.removeAttribute("src");
+        preview.classList.remove("visible");
+      }
+
+      const chWords = countWords(chapter.content);
+      const bookWords = book.chapters.reduce((acc, c) => acc + countWords(c.content), 0);
+      document.getElementById("wordStats").textContent = `${chWords} palabras · Libro: ${bookWords}`;
+    }
+
+    // Panel de configuración y modos
+    document.getElementById("toggleSettingsBtn").addEventListener("click", () => {
+      state.settingsOpen = !state.settingsOpen;
+      saveState();
+      applyLayoutState();
+    });
+    document.getElementById("closeSettingsBtn").addEventListener("click", () => {
+      state.settingsOpen = false;
+      saveState();
+      applyLayoutState();
+    });
+    document.getElementById("toggleSidebarsBtn").addEventListener("click", () => {
+      state.sidebarsVisible = !state.sidebarsVisible;
+      saveState();
+      applyLayoutState();
+    });
+    document.getElementById("focusModeBtn").addEventListener("click", () => {
+      document.body.classList.add("focus-mode");
+    });
+    document.getElementById("exitFocusBtn").addEventListener("click", () => {
+      document.body.classList.remove("focus-mode");
+    });
+    document.getElementById("fontSizeSelect").addEventListener("change", (e) => {
+      state.fontSize = Number(e.target.value) || 18;
+      saveState();
+      applyLayoutState();
+    });
+
+    // Libros y capítulos
+    document.getElementById("newBookBtn").addEventListener("click", () => {
+      const id = uid();
+      const chId = uid();
+      state.books.push({
+        id,
+        title: "Nuevo libro",
+        author: getBook().author || "Autor",
+        lang: "es",
+        synopsis: "",
+        coverDataUrl: "",
+        chapters: [{ id: chId, title: "Capítulo 1", content: "" }]
+      });
+      state.activeBookId = id;
+      state.activeChapterId = chId;
+      state.settingsOpen = true;
+      saveState("Libro creado");
+      render();
+    });
+
+    document.getElementById("addChapterBtn").addEventListener("click", () => {
+      const book = getBook();
+      const chId = uid();
+      book.chapters.push({
+        id: chId,
+        title: `Capítulo ${book.chapters.length + 1}`,
+        content: ""
+      });
+      state.activeChapterId = chId;
+      saveState("Capítulo agregado");
+      render();
+    });
+
+    ["bookTitle", "bookAuthor", "bookLang", "bookSynopsis"].forEach(id => {
+      document.getElementById(id).addEventListener("input", (e) => {
+        const book = getBook();
+        const map = { bookTitle: "title", bookAuthor: "author", bookLang: "lang", bookSynopsis: "synopsis" };
+        book[map[id]] = e.target.value;
+        saveState("Guardando...");
+        if (id === "bookTitle") {
+          const active = document.querySelector("#booksList .item.active .item-title");
+          if (active) active.textContent = book.title || "Sin título";
+        }
+      });
+    });
+
+    document.getElementById("coverInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        getBook().coverDataUrl = reader.result;
+        saveState("Portada guardada");
+        render();
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("clearCoverBtn").addEventListener("click", () => {
+      getBook().coverDataUrl = "";
+      document.getElementById("coverInput").value = "";
+      saveState("Portada quitada");
+      render();
+    });
+
+    ["chapterTitle", "chapterContent"].forEach(id => {
+      document.getElementById(id).addEventListener("input", (e) => {
+        const book = getBook();
+        const ch = getChapter(book);
+        if (id === "chapterTitle") {
+          ch.title = e.target.value;
+          const idx = book.chapters.findIndex(c => c.id === ch.id);
+          const active = document.querySelector("#chaptersList .item.active .item-title");
+          if (active && idx >= 0) active.textContent = `${idx + 1}. ${ch.title || "Sin título"}`;
+        } else {
+          ch.content = e.target.value;
+        }
+        saveState("Guardando...");
+        const chWords = countWords(ch.content);
+        const bookWords = book.chapters.reduce((acc, c) => acc + countWords(c.content), 0);
+        document.getElementById("wordStats").textContent = `${chWords} palabras · Libro: ${bookWords}`;
+      });
+    });
+
+    // Exportar PDF
+    document.getElementById("exportPdfBtn").addEventListener("click", () => {
+      const book = getBook();
+      const toc = book.chapters.map((c, i) => `<li>${i + 1}. ${escapeXml(c.title || "Capítulo")}</li>`).join("");
+      const body = book.chapters.map((c, i) => `
+        <section class="page-break">
+          <h2>Capítulo ${i + 1}: ${escapeXml(c.title || "")}</h2>
+          ${textToParagraphsHtml(c.content)}
+        </section>
+      `).join("");
+
+      document.getElementById("printArea").innerHTML = `
+        <div class="cover">
+          ${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="Portada" />` : ""}
+          <h1>${escapeXml(book.title || "Libro")}</h1>
+          <p style="text-align:center;"><em>${escapeXml(book.author || "")}</em></p>
+          <p>${escapeXml(book.synopsis || "")}</p>
+        </div>
+        <div class="page-break">
+          <h2>Índice</h2>
+          <ol>${toc}</ol>
+        </div>
+        ${body}
+      `;
+      window.print();
+    });
+
+    // Exportar EPUB
+    document.getElementById("exportEpubBtn").addEventListener("click", async () => {
+      if (!window.JSZip) return alert("No se pudo cargar JSZip para generar EPUB.");
+      const book = getBook();
+      const zip = new JSZip();
+      const bookUuid = "urn:uuid:" + book.id;
+
+      zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+      zip.file("META-INF/container.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`);
+
+      zip.file("OEBPS/style.css", `
+body { font-family: Georgia, serif; line-height: 1.65; margin: 5%; color: #111; }
+h1, h2 { text-align: center; page-break-after: avoid; }
+p { text-indent: 1.2em; margin: 0 0 .8em 0; }
+`);
+
+      const manifestItems = [
+        `<item id="css" href="style.css" media-type="text/css"/>`,
+        `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>`
+      ];
+      const spineItems = [];
+      const navPoints = [];
+
+      let coverMeta = "";
+      if (book.coverDataUrl && book.coverDataUrl.startsWith("data:image/")) {
+        const [meta, base64] = book.coverDataUrl.split(",");
+        const mime = meta.match(/data:(.*?);base64/)?.[1] || "image/jpeg";
+        const ext = mime.includes("png") ? "png" : "jpg";
+        zip.file(`OEBPS/cover.${ext}`, base64, { base64: true });
+        manifestItems.push(`<item id="cover-img" href="cover.${ext}" media-type="${mime}" properties="cover-image"/>`);
+        coverMeta = `<meta name="cover" content="cover-img"/>`;
+      }
+
+      book.chapters.forEach((ch, idx) => {
+        const file = `chap_${idx + 1}.xhtml`;
+        const id = `chap_${idx + 1}`;
+        const xhtml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${escapeXml(book.lang || "es")}">
+<head><title>${escapeXml(ch.title || `Capítulo ${idx + 1}`)}</title><link rel="stylesheet" href="style.css"/></head>
+<body>
+  <h2>${escapeXml(ch.title || `Capítulo ${idx + 1}`)}</h2>
+  ${textToParagraphsHtml(ch.content)}
+</body>
+</html>`;
+        zip.file(`OEBPS/${file}`, xhtml);
+        manifestItems.push(`<item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`);
+        spineItems.push(`<itemref idref="${id}"/>`);
+        navPoints.push(`
+    <navPoint id="navPoint-${idx + 1}" playOrder="${idx + 1}">
+      <navLabel><text>${escapeXml(ch.title || `Capítulo ${idx + 1}`)}</text></navLabel>
+      <content src="${file}"/>
+    </navPoint>`);
+      });
+
+      const contentOpf = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="BookId">${bookUuid}</dc:identifier>
+    <dc:title>${escapeXml(book.title || "Libro")}</dc:title>
+    <dc:creator>${escapeXml(book.author || "Autor")}</dc:creator>
+    <dc:language>${escapeXml(book.lang || "es")}</dc:language>
+    <dc:description>${escapeXml(book.synopsis || "")}</dc:description>
+    ${coverMeta}
+  </metadata>
+  <manifest>
+    ${manifestItems.join("\n    ")}
+  </manifest>
+  <spine toc="ncx">
+    ${spineItems.join("\n    ")}
+  </spine>
+</package>`;
+
+      const tocNcx = `<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="${bookUuid}"/></head>
+  <docTitle><text>${escapeXml(book.title || "Libro")}</text></docTitle>
+  <navMap>${navPoints.join("")}
+  </navMap>
+</ncx>`;
+
+      zip.file("OEBPS/content.opf", contentOpf);
+      zip.file("OEBPS/toc.ncx", tocNcx);
+
+      const blob = await zip.generateAsync({ type: "blob", mimeType: "application/epub+zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(book.title || "libro").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.epub`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Respaldo JSON
+    document.getElementById("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "librostudio-respaldo.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("importJsonInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const imported = JSON.parse(reader.result);
+          if (!Array.isArray(imported.books) || !imported.books.length) throw new Error();
+          state = { ...defaultState(), ...imported };
+          saveState("Importado");
+          render();
+        } catch {
+          alert("Archivo JSON inválido.");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    render();
+  </script>
+</body>
+</html>
